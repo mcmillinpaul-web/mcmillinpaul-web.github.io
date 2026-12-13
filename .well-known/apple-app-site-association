@@ -1,0 +1,12 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["J9QF3X7843.com.paulmcmillin.benchcamera"],
+        "components": [
+          { "/": "/benchcamera*" }
+        ]
+      }
+    ]
+  }
+}
