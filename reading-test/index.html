@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Glasses reading test</title>
+<meta name="viewport" content="width=600, initial-scale=1, user-scalable=no">
+<meta name="mrbd-web-app-capable" content="yes">
+<meta name="robots" content="noindex">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;background:#000;color:#fff;overflow:hidden;touch-action:none;outline:none}
+body{width:600px;height:600px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;user-select:none;-webkit-user-select:none}
+#app{position:relative;width:600px;height:600px;padding:20px 28px}
+#app.dim{opacity:.72}
+.top{height:34px;font-size:24px;font-weight:600;display:flex;justify-content:space-between}
+.mid{height:456px;display:flex;flex-direction:column;justify-content:center}
+.hint{position:absolute;left:28px;right:28px;bottom:16px;height:56px;font-size:21px;line-height:28px;font-weight:600;display:flex;align-items:flex-end;white-space:pre-line}
+.row{min-height:66px;padding:0 20px;margin:4px 0;font-size:33px;font-weight:700;display:flex;align-items:center;border:3px solid transparent;border-radius:14px}
+.row.on{border-color:#fff}
+.row.on::before{content:"\25B6";font-size:24px;margin-right:16px}
+.row small{font-size:23px;font-weight:600;margin-left:auto}
+.tick{font-weight:800}
+svg{display:block;margin:auto}
+.line{font-size:27px;line-height:38px;font-weight:600;margin:5px 0}
+h1{font-size:44px;line-height:50px;margin:0 0 12px}
+</style>
+</head>
+<body tabindex="-1">
+<div id="app"></div>
+<script>
+{
+const app=document.getElementById('app');
+const KEY='glasses-reading-test-v1';
+let saved={size:null,style:null,flow:null,shape:null,evening:false};
+try{Object.assign(saved,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(saved))}catch(e){}};
+
+const SIZES=[24,32,40,52,62,74];
+const STYLES=[
+  {n:'Regular',c:'font-weight:400'},
+  {n:'Bold',c:'font-weight:800'},
+  {n:'Bold, spaced out',c:'font-weight:800;letter-spacing:.07em;word-spacing:.14em'},
+  {n:'Bold, dimmer',c:'font-weight:800;color:#a8a8a8'}];
+const FLOWS=['Full paragraph','One sentence','Short phrase'];
+const SHAPES=['Plain picture','Thin outline','Thick outline','Thick outline + labels'];
+const PHRASES=['Shut off the water','before you start.','Turn the handle','a quarter turn.','Check for drips.'];
+const SENTENCES=['Shut off the water before you start.','Turn the handle a quarter turn.','Check for drips.'];
+const TAG=['Close valve','before removing','this fitting.'];
+const STEPS=['Shut off the water.','Open a tap to drain the line.','Unscrew the old part.','Fit the new part and test.'];
+const HOME=['Text size and style','Reading style','Shapes','Try the one-app menu','My picks'];
+const TOOLS=[['Read','big text'],['See','outlines'],['Identify','name, specs'],['Steps','how-to']];
+
+// view = {name, i, j}; browser history holds at most 3 entries so the glasses' own Back works
+let v={name:'home',i:0,j:0};
+const go=name=>{history.replaceState(v,'');v={name,i:0,j:0};
+  if(name==='text'){v.i=saved.size===null?2:saved.size;v.j=saved.style===null?1:saved.style}
+  if(name==='flow')v.i=saved.flow??0;
+  if(name==='shape')v.i=saved.shape??0;
+  history.pushState(v,'');draw()};
+const keep=()=>history.replaceState(v,'');
+const back=()=>{if(v.name!=='home')history.back()};
+addEventListener('popstate',e=>{hush();if(e.state){v=e.state;draw()}});
+
+const hush=()=>{try{speechSynthesis.cancel()}catch(e){}};
+let sound='';
+const say=t=>{sound='';
+  if(!('speechSynthesis' in window)||typeof SpeechSynthesisUtterance==='undefined'){sound='Sound is not available here.';draw();return}
+  hush();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=.9;
+  u.onerror=()=>{sound='Sound did not play.';draw()};speechSynthesis.speak(u)};
+
+const myStyle=(min=0)=>{const px=Math.max(SIZES[saved.size??3],min,saved.evening?52:0);
+  return `font-size:${px}px;line-height:1.2;${STYLES[saved.style??1].c}`};
+const tick=on=>on?'<span class="tick">&#10003; My pick</span>':'';
+const page=(l,r,mid,hint)=>`<div class="top"><span>${l}</span><span>${r||''}</span></div><div class="mid">${mid}</div><div class="hint">${hint}</div>`;
+const rows=(items,on)=>items.map((t,k)=>`<div class="row${k===on?' on':''}">${t}</div>`).join('');
+
+// An invented, generic ball valve
+const valve=(mode,h=400)=>{
+  const plain=mode===0,w=mode===1?3:9;
+  const s=plain?'stroke="#6f6f6f" stroke-width="2"':`stroke="#fff" stroke-width="${w}" stroke-linejoin="round"`;
+  const f=(a)=>plain?`fill="${a}"`:'fill="#000"';
+  const labels=mode===3?`<g fill="#fff" font-size="30" font-weight="800"><text x="300" y="58">Handle</text><text x="196" y="352" text-anchor="middle">Body</text><text x="4" y="352">Inlet</text><text x="424" y="352">Outlet</text></g>`:'';
+  return `<svg width="540" height="${h}" viewBox="0 0 520 380">
+  <rect x="20" y="180" width="90" height="110" rx="8" ${f('#5d5443')} ${s}/><rect x="410" y="180" width="90" height="110" rx="8" ${f('#5d5443')} ${s}/>
+  <rect x="100" y="165" width="320" height="140" rx="46" ${f('#776a4e')} ${s}/>
+  <rect x="236" y="112" width="48" height="62" rx="6" ${f('#5d5443')} ${s}/>
+  <rect x="216" y="78" width="270" height="40" rx="18" ${f('#6b3434')} ${s}/>
+  <circle cx="260" cy="98" r="11" ${f('#8a8a8a')} ${s}/>${labels}</svg>`};
+
+const DRAW={
+ home(){return page('Glasses reading test',saved.evening?'Evening':'',
+   rows([...HOME,'Evening mode: '+(saved.evening?'on':'off')].map(x=>x),v.i),'Swipe up or down, then pinch')},
+ text(){const picked=saved.size===v.i&&saved.style===v.j;
+   return page(`Size ${v.i+1} of 6`,STYLES[v.j].n,
+   `<div style="font-size:${SIZES[v.i]}px;line-height:1.2;${STYLES[v.j].c}">Turn the handle left. Part 3B8, 16 mm.</div>`,
+   picked?tick(1)+'&nbsp; Go back when done':'Left/right: size.  Up/down: style.\nPinch: easiest to read')},
+ flow(){const picked=saved.flow===v.i;const t=v.i===0?SENTENCES.join(' '):v.i===1?SENTENCES[v.j%3]:PHRASES[v.j%5];
+   return page(`${v.i+1} of 3`,FLOWS[v.i],`<div style="${myStyle()}">${t}</div>`,
+   picked?tick(1)+'&nbsp; Go back when done':(v.i?'Up/down: move through the words.\n':'')+'Left/right: style.  Pinch: easiest')},
+ shape(){return page(`${v.i+1} of 4`,SHAPES[v.i],valve(v.i),
+   saved.shape===v.i?tick(1)+'&nbsp; Go back when done':'Left/right: change.  Pinch: easiest')},
+ menu(){return page('Demo picture','Pretend snap',valve(0,170)+
+   `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-top:12px">${TOOLS.map((t,k)=>`<div class="row${k===v.i?' on':''}" style="min-height:104px;margin:0;padding:0 14px"><span>${t[0]}<br><small style="margin:0;font-size:21px">${t[1]}</small></span></div>`).join('')}</div>`,
+   'Swipe to choose, then pinch')},
+ read(){return page('Read',`${v.i+1} of ${TAG.length}`,`<div style="${myStyle()}">${TAG[v.i]}</div>`,
+   sound||'Left/right: move.  Pinch: read aloud')},
+ see(){const m=[saved.shape??2,0][v.i%2];return page('See',v.i%2?'Picture':'Enhanced',valve(m===0&&!(v.i%2)?2:m),'Left/right: compare with picture')},
+ identify(){const c=[['Ball valve','Best guess, not confirmed'],['Use','Turns a water line on or off'],['To confirm','Look for markings on the handle']][v.i];
+   return page('Identify (demo)',`${v.i+1} of 3`,`<h1>${c[0]}</h1><div style="${myStyle()}">${c[1]}</div>`,sound||'Left/right: more.  Pinch: read aloud')},
+ steps(){return page('Steps (demo)',`${v.i+1} of 4`,`<div style="${myStyle()}">${STEPS[v.i]}</div>`,sound||'Left/right: step.  Pinch: read aloud')},
+ picks(){const p=(a,b)=>`<div class="line">${a}: <b>${b??'not picked yet'}</b></div>`;
+   return page('My picks','',p('Size',saved.size===null?null:`${saved.size+1} of 6 (${SIZES[saved.size]} px)`)+p('Style',saved.style===null?null:STYLES[saved.style].n)+
+   p('Reading',saved.flow===null?null:FLOWS[saved.flow])+p('Shapes',saved.shape===null?null:SHAPES[saved.shape])+p('Evening mode',saved.evening?'on':'off'),
+   'Tell Claude these picks.\nPinch: clear them')}
+};
+function draw(){app.className=saved.evening?'dim':'';app.innerHTML=DRAW[v.name]();
+  // Long text at a big size shrinks just enough to stay on screen (never in the size test itself)
+  const m=app.querySelector('.mid'),f=m.querySelector('div');
+  if(v.name!=='text'&&v.name!=='menu'&&f&&f.style.fontSize)for(let p=parseFloat(f.style.fontSize);p>24&&(m.scrollHeight>m.clientHeight||m.scrollWidth>m.clientWidth);)f.style.fontSize=--p+'px'}
+
+const wrap=(n,len)=>(n+len)%len, clamp=(n,len)=>Math.max(0,Math.min(len-1,n));
+function act(k){
+  const dx=k==='ArrowRight'?1:k==='ArrowLeft'?-1:0, dy=k==='ArrowDown'?1:k==='ArrowUp'?-1:0, ok=k==='Enter';
+  sound='';
+  switch(v.name){
+   case 'home':
+     if(dy)v.i=wrap(v.i+dy,6);
+     if(ok){if(v.i===5){saved.evening=!saved.evening;save()}else return go(['text','flow','shape','menu','picks'][v.i])}
+     break;
+   case 'text': v.i=clamp(v.i+dx,6);v.j=wrap(v.j+dy,4);if(ok){saved.size=v.i;saved.style=v.j;save()}break;
+   case 'flow': if(dx){v.i=wrap(v.i+dx,3);v.j=0}if(dy&&v.i)v.j=wrap(v.j+dy,v.i===1?3:5);if(ok){saved.flow=v.i;save()}break;
+   case 'shape': if(dx)v.i=wrap(v.i+dx,4);if(ok){saved.shape=v.i;save()}break;
+   case 'menu': if(dx)v.i^=1;if(dy)v.i^=2;if(ok)return go(['read','see','identify','steps'][v.i]);break;
+   case 'read': v.i=clamp(v.i+dx,TAG.length);if(ok)say(TAG.join(' '));break;
+   case 'see': if(dx)v.i^=1;break;
+   case 'identify': v.i=clamp(v.i+dx,3);if(ok)say('Best guess: ball valve. It turns a water line on or off. To confirm, look for markings on the handle.');break;
+   case 'steps': v.i=clamp(v.i+dx,4);if(ok)say(STEPS[v.i]);break;
+   case 'picks': if(ok){saved={size:null,style:null,flow:null,shape:null,evening:false};save()}break;
+  }
+  keep();draw();
+}
+addEventListener('keydown',e=>{
+  if(e.key==='Escape'||e.key==='Backspace'){e.preventDefault();back();return}
+  if(/^Arrow|^Enter$/.test(e.key)){e.preventDefault();if(!e.repeat)act(e.key)}
+});
+// Phone or PC preview: swipe = swipe, tap = pinch, tap the top line = back
+let s=null;
+addEventListener('pointerdown',e=>{s=[e.clientX,e.clientY]});
+addEventListener('pointerup',e=>{if(!s)return;const x=e.clientX-s[0],y=e.clientY-s[1],top=s[1]<60;s=null;
+  if(Math.hypot(x,y)<24)return top?back():act('Enter');
+  act(Math.abs(x)>Math.abs(y)?(x<0?'ArrowRight':'ArrowLeft'):(y<0?'ArrowDown':'ArrowUp'))});
+history.replaceState(v,'');document.body.focus();draw();
+}
+</script>
+</body>
+</html>
