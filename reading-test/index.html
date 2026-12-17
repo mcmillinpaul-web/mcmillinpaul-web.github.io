@@ -41,7 +41,7 @@ h1{font-size:44px;line-height:50px;margin:0 0 12px}
 {
 const app=document.getElementById('app');
 const KEY='glasses-reading-test-v1';
-let saved={size:null,style:null,flow:null,shape:null,color:null,evening:false,opens:0,seq:0,day:null,night:null};
+let saved={size:null,style:null,flow:null,shape:null,color:null,view:null,evening:false,opens:0,seq:0,day:null,night:null};
 // Kept in three places; the newest copy wins, so a slow or missing store can't undo a setting
 const newest=s=>{try{const o=JSON.parse(s);if(o&&typeof o==='object'&&(o.seq||0)>=saved.seq)Object.assign(saved,o)}catch(e){}};
 try{newest(localStorage.getItem(KEY))}catch(e){}
@@ -64,7 +64,7 @@ const PHRASES=['Shut off the water','before you start.','Turn the handle','a qua
 const SENTENCES=['Shut off the water before you start.','Turn the handle a quarter turn.','Check for drips.'];
 const TAG=['Close valve','before removing','this fitting.'];
 const STEPS=['Shut off the water.','Open a tap to drain the line.','Unscrew the old part.','Fit the new part and test.'];
-const HOME=['Tune for right now','Reading style','Shapes','Colors','Try the one-app menu','Last used settings'];
+const HOME=['Tune for right now','Reader view','Reading style','Shapes','Colors','Try the one-app menu','Last used settings'];
 const LOOKS=['Original','Stronger color','Colors spread apart','Outlines','Names and patterns','Find one color'];
 // name, ordinary color, spread-apart color (also differs in lightness), pattern
 const HUES=[['Red','#b5483c','#ff2a1a','M0 0L24 24'],['Green','#6a8a45','#5dffa0','M12 0V24'],['Brown','#85603c','#7a4300','M0 12H24'],['Orange','#c4803a','#ffc21a','M0 24L24 0'],
@@ -84,6 +84,7 @@ let v={name:'home',i:0,j:0};
 let before=null,undone=false,shrunk=false;
 const go=name=>{history.replaceState(v,'');v={name,i:0,j:0};
   if(name==='tune'){before=tune();undone=false}
+  if(name==='reader')v.i=saved.view??3;
   if(name==='flow')v.i=saved.flow??0;
   if(name==='shape')v.i=saved.shape??0;if(name==='colors')v.i=saved.color??0;
   history.pushState(v,'');draw()};
@@ -115,13 +116,14 @@ const which=()=>saved.evening?'night':'day';
 const tune=()=>({...START[which()],...saved[which()]});
 if(!saved.day&&saved.size!==null)saved.day={...START.day,...asTune(saved.size,saved.style??1)};
 const setTune=o=>{saved[which()]={...tune(),...o};save()};
-// Readers: a stand-in for reading glasses, not a lens. Each +0.25 makes things about 6% larger
-// (+4.00 doubles them) and a touch crisper, on top of the other dials.
+// Readers: a stand-in for reading glasses, not a lens. Each +0.25 makes words about 6% larger
+// (+4.00 doubles them) and opens up the spacing, which held up best against simulated blur.
+const gap=o=>o.space*.025+o.readers*.045;
 const TOP=136,eff=o=>Math.min(TOP,Math.round(o.size*(1+o.readers/4)));
-const look=o=>`font-size:${eff(o)}px;line-height:1.2;font-weight:${[400,600,800][o.thick]??800};-webkit-text-stroke:${Math.max(0,o.thick-2)*.012}em currentColor;letter-spacing:${o.space*.025}em;word-spacing:${o.space*.05}em`;
+const look=o=>`font-size:${eff(o)}px;line-height:1.2;font-weight:${[400,600,800][o.thick]??800};-webkit-text-stroke:${Math.max(0,o.thick-2)*.012}em currentColor;letter-spacing:${gap(o)}em;word-spacing:${gap(o)*2}em`;
 // Focus: left blurs a little, right brightens edges. Contrast: left puts a soft grey behind things
 // and evens out light and dark, right pushes light and dark apart.
-const setFilter=o=>{o={...o,focus:Math.min(10,o.focus+o.readers)};
+const setFilter=o=>{
   let f='';const a=o.focus*.4,s=1+o.contrast*(o.contrast>0?.35:.06);
   if(o.color)f+=`<feColorMatrix type="saturate" values="${1+o.color*(o.color>0?.5:.2)}"/>`;
   if(o.focus<0)f+=`<feGaussianBlur stdDeviation="${-o.focus*.7}"/>`;
@@ -129,7 +131,7 @@ const setFilter=o=>{o={...o,focus:Math.min(10,o.focus+o.readers)};
   if(o.contrast){const c=o.contrast>0?.3:.9,q=`type="linear" slope="${s}" intercept="${c*(1-s)}"`;f+=`<feComponentTransfer><feFuncR ${q}/><feFuncG ${q}/><feFuncB ${q}/><feFuncA type="linear" slope="0" intercept="1"/></feComponentTransfer>`}
   document.getElementById('defs').innerHTML=f?`<filter id="fx" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">${f}</filter>`:'';
 };
-const fx=()=>{const o=tune();return o.focus+o.readers||o.contrast||o.color?';background:#000;filter:url(#fx)':''};
+const fx=()=>{const o=tune();return o.focus||o.contrast||o.color?';background:#000;filter:url(#fx)':''};
 const myStyle=()=>look(tune())+fx();
 const page=(l,r,mid,hint)=>`<div class="top"><span>${l}</span><span>${r||''}${saved.evening?' &#9790;':''}</span></div><div class="mid">${mid}</div><div class="hint">${hint}</div>`;
 const rows=(items,on)=>items.map((t,k)=>`<div class="row${k===on?' on':''}">${t}</div>`).join('');
@@ -147,11 +149,46 @@ const valve=(mode,h=400,w0=540)=>{
   <rect x="216" y="78" width="270" height="40" rx="18" ${f('#6b3434')} ${s}/>
   <circle cx="260" cy="98" r="11" ${f('#8a8a8a')} ${s}/>${plain?'<text x="260" y="256" text-anchor="middle" font-size="58" font-weight="800" fill="#8f8163">B 16</text>':''}${labels}</svg>`};
 
+const VIEWS=['As is','Bigger, spaced out','Pre-corrected','Bigger + pre-corrected'];
+// Pre-corrected: work backward from the blur a +D eye would add, and draw the picture that cancels it.
+// Assumes a 4 mm pupil and about 42 px per degree; the slider is how you match it to your eye.
+const FW=512,FH=256;
+const fft=(re,im,n,off,st,inv)=>{
+  for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){const p=off+i*st,q=off+j*st;let x=re[p];re[p]=re[q];re[q]=x;x=im[p];im[p]=im[q];im[q]=x}}
+  for(let L=2;L<=n;L<<=1){const h=L>>1,an=(inv?2:-2)*Math.PI/L;
+    for(let k=0;k<h;k++){const c=Math.cos(an*k),s=Math.sin(an*k);
+      for(let i=k;i<n;i+=L){const p=off+i*st,q=p+h*st,x=re[q]*c-im[q]*s,y=re[q]*s+im[q]*c;re[q]=re[p]-x;im[q]=im[p]-y;re[p]+=x;im[p]+=y}}}};
+const fft2=(re,im,inv)=>{for(let y=0;y<FH;y++)fft(re,im,FW,y*FW,1,inv);for(let x=0;x<FW;x++)fft(re,im,FH,x,FW,inv)};
+const precorrect=(ctx,w,h,D)=>{
+  const hw=w>>1,hh=h>>1,c=document.createElement('canvas');c.width=hw;c.height=hh;const g=c.getContext('2d');g.drawImage(ctx.canvas,0,0,hw,hh);
+  const px=g.getImageData(0,0,hw,hh),N=FW*FH,re=new Float32Array(N),im=new Float32Array(N),kr=new Float32Array(N),ki=new Float32Array(N);
+  const ox=(FW-hw)>>1,oy=(FH-hh)>>1;for(let y=0;y<hh;y++)for(let x=0;x<hw;x++)re[(y+oy)*FW+x+ox]=px.data[(y*hw+x)*4]/255;
+  const rad=D*.004*57.3*42/4;let sum=0;const R=Math.ceil(rad)+1;
+  for(let y=-R;y<=R;y++)for(let x=-R;x<=R;x++){const q=Math.max(0,Math.min(1,rad+.5-Math.hypot(x,y)));if(q){kr[((y+FH)%FH)*FW+(x+FW)%FW]=q;sum+=q}}
+  fft2(re,im);fft2(kr,ki);
+  for(let i=0;i<N;i++){const k=kr[i]/sum,m=k/(k*k+.02)*1.02;re[i]*=m;im[i]*=m}
+  fft2(re,im,true);
+  const v=new Float32Array(hw*hh);for(let y=0;y<hh;y++)for(let x=0;x<hw;x++)v[y*hw+x]=re[(y+oy)*FW+x+ox];
+  const s=Float32Array.from(v).sort(),lo=s[v.length*.003|0],hi=s[v.length*.997|0];
+  for(let i=0;i<v.length;i++){const q=Math.max(0,Math.min(255,(v[i]-lo)/(hi-lo)*255));px.data[i*4]=px.data[i*4+1]=px.data[i*4+2]=q;px.data[i*4+3]=255}
+  g.putImageData(px,0,0);ctx.imageSmoothingQuality='high';ctx.drawImage(c,0,0,w,h)};
+const paintReader=()=>{
+  const cv=document.getElementById('rv');if(!cv)return;const o=tune(),ctx=cv.getContext('2d'),W=cv.width,Hh=cv.height;
+  const big=v.i===1||v.i===3,sp=big?gap(o):o.space*.025,wt=[400,600,800][o.thick]??800;let size=big?eff(o):o.size,lines;
+  const wide=s=>{let w=0;for(const ch of s)w+=ctx.measureText(ch).width+size*sp*(ch===' '?3:1);return w};
+  for(;;size--){ctx.font=`${wt} ${size}px system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif`;lines=[''];
+    for(const w of 'Shut valve 3B8. Turn handle left.'.split(' ')){const a=lines[lines.length-1],n=a?a+' '+w:w;if(a&&wide(n)>W-40)lines.push(w);else lines[lines.length-1]=n}
+    if(size<=20||(lines.length*size*1.25<=Hh-30&&lines.every(l=>wide(l)<=W-30)))break}
+  ctx.fillStyle='#000';ctx.fillRect(0,0,W,Hh);ctx.fillStyle=ctx.strokeStyle='#fff';ctx.lineJoin='round';ctx.lineWidth=Math.max(0,o.thick-2)*.012*size;
+  lines.forEach((l,k)=>{let x=18;const y=(Hh-lines.length*size*1.25)/2+size*1.25*k+size*.97;for(const ch of l){ctx.fillText(ch,x,y);if(o.thick>2)ctx.strokeText(ch,x,y);x+=ctx.measureText(ch).width+size*sp*(ch===' '?3:1)}});
+  if(v.i>1&&o.readers)precorrect(ctx,W,Hh,o.readers)};
 const DRAW={
+ reader(){const D=tune().readers;return page(`Readers +${D.toFixed(2)}`,VIEWS[v.i],'<canvas id="rv" width="540" height="430"></canvas>',
+   (v.i>1&&!D?'Swipe up to add strength.\n':'Up/down: strength.  ')+'Left/right: view.\nPinch: done')},
  home(){return page('Glasses reading test',saved.evening?'Evening on':'',
    rows([...HOME,'Evening mode: '+(saved.evening?'ON':'off')].map(x=>x),v.i),'Swipe up or down, then pinch')},
- tune(){const o=tune(),pic=eff(o)*(.66+o.space*.025)*3<=300||v.i>=4&&v.i<7,room=pic?300:540,
-     word=['Shut 3B8','3B8','3B'].find(w=>eff(o)*(.66+o.space*.025)*w.length<=room)||'3';
+ tune(){const o=tune(),pic=eff(o)*(.66+gap(o))*3<=300||v.i>=4&&v.i<7,room=pic?300:540,
+     word=['Shut 3B8','3B8','3B'].find(w=>eff(o)*(.66+gap(o))*w.length<=room)||'3';
    return page('Tune for right now',saved.evening?'Evening':'Daytime',
    `<div style="height:166px;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;opacity:${Math.min(1,o.light/60)}${fx()}"><span style="white-space:nowrap;${look(o)}">${word}</span>${pic?`<span style="flex:none">${valve(0,150,200)}</span>`:''}</div>`+
    DIALS.map((d,k)=>`<div class="dial${k===v.i?' on':''}"><span class="n">${d.n}</span><span class="b${d.mid?' m':''}" style="--m:${-d.lo/(d.hi-d.lo)*100}%"><i style="left:${(o[d.k]-d.lo)/(d.hi-d.lo)*100}%"></i></span><span class="v">${d.f(o[d.k])}</span></div>`).join('')+
@@ -175,13 +212,14 @@ const DRAW={
  steps(){return page('Steps (demo)',`${v.i+1} of 4`,`<div style="${myStyle()}">${STEPS[v.i]}</div>`,sound||'Left/right: step.  Up/down: text size.\nPinch: read aloud')},
  picks(){const p=(a,b)=>`<div class="line">${a}: <b>${b}</b></div>`,
      T=(n,w)=>{const o={...START[w],...saved[w]},g=x=>x>0?'+'+x:x;return p(n,`size ${o.size}, thick ${o.thick}, space ${o.space}, light ${o.light}%, focus ${g(o.focus)}, contrast ${g(o.contrast)}, color ${g(o.color)}, readers +${o.readers.toFixed(2)}`)};
-   return page('Last used settings','',T('Daytime','day')+T('Evening','night')+p('Reading',FLOWS[saved.flow??0])+p('Shapes',SHAPES[saved.shape??0])+p('Colors',LOOKS[saved.color??0])+p('Times opened',saved.opens),
+   return page('Last used settings','',T('Daytime','day')+T('Evening','night')+p('Reader view',VIEWS[saved.view??3])+p('Reading',FLOWS[saved.flow??0])+p('Shapes',SHAPES[saved.shape??0])+p('Colors',LOOKS[saved.color??0])+p('Times opened',saved.opens),
    v.i?'Pinch again to start fresh.\nSwipe to keep these':'These come back each time you open it.\nPinch: start fresh')}
 };
 function draw(){setFilter(tune());app.className=saved.evening?'dim':'';const l=tune().light/100;app.innerHTML=DRAW[v.name]();
   // Long text at a big size shrinks just enough to stay on screen (never in the size test itself)
   // Brightness applies to what you're reading; menus and hints never drop below half
-  const tool=['flow','read','see','identify','steps','shape','colors'].includes(v.name);
+  paintReader();
+  const tool=['reader','flow','read','see','identify','steps','shape','colors'].includes(v.name);
   for(const c of app.children)c.style.opacity=c.className==='mid'&&tool?l:Math.max(v.name==='tune'?.6:.5,l);
   shrunk=false;const m=app.querySelector('.mid'),f=[...m.querySelectorAll('div')].find(x=>x.style.fontSize);
   if(v.name!=='tune'&&v.name!=='menu'&&f&&f.style.fontSize)for(let p=parseFloat(f.style.fontSize);p>24&&(m.scrollHeight>m.clientHeight||m.scrollWidth>m.clientWidth);){f.style.fontSize=--p+'px';shrunk=true}}
@@ -196,12 +234,13 @@ function act(k){
   sound='';
   switch(v.name){
    case 'home':
-     if(dy)v.i=wrap(v.i+dy,7);
-     if(ok){if(v.i===6){saved.evening=!saved.evening;save()}else return go(['tune','flow','shape','colors','menu','picks'][v.i])}
+     if(dy)v.i=wrap(v.i+dy,8);
+     if(ok){if(v.i===7){saved.evening=!saved.evening;save()}else return go(['tune','reader','flow','shape','colors','menu','picks'][v.i])}
      break;
    case 'tune': if(dy)v.i=wrap(v.i+dy,9);
      if(dx&&v.i<8){undone=false;const d=DIALS[v.i];setTune({[d.k]:Math.max(d.lo,Math.min(d.hi,tune()[d.k]+dx*d.by))})}
      if(ok){if(v.i<8)return back();const now=tune();setTune(before);before=now;undone=!undone}break;
+   case 'reader': if(dx){v.i=wrap(v.i+dx,4);saved.view=v.i;save()}if(dy)setTune({readers:Math.max(0,Math.min(4,tune().readers-dy*.25))});if(ok)return back();break;
    case 'flow': if(dx){v.i=wrap(v.i+dx,3);v.j=0;saved.flow=v.i;save()}if(dy&&v.i)v.j=wrap(v.j+dy,v.i===1?3:5);if(ok)return back();break;
    case 'shape': if(dx){v.i=wrap(v.i+dx,4);saved.shape=v.i;save()}if(ok)return back();break;
    case 'colors': if(dx){v.i=wrap(v.i+dx,6);saved.color=v.i;save()}if(dy&&v.i===5)v.j=wrap(v.j+dy,8);if(ok)return back();break;
@@ -210,7 +249,7 @@ function act(k){
    case 'see': if(dx)v.i^=1;break;
    case 'identify': if(dy)resize(dy);v.i=clamp(v.i+dx,3);if(ok)say('Best guess: ball valve. It turns a water line on or off. To confirm, look for markings on the handle.');break;
    case 'steps': if(dy)resize(dy);v.i=clamp(v.i+dx,4);if(ok)say(STEPS[v.i]);break;
-   case 'picks': if(ok){if(v.i){Object.assign(saved,{size:null,style:null,flow:null,shape:null,color:null,day:null,night:null});save();v.i=0}else v.i=1}else v.i=0;break;
+   case 'picks': if(ok){if(v.i){Object.assign(saved,{size:null,style:null,flow:null,shape:null,color:null,view:null,day:null,night:null});save();v.i=0}else v.i=1}else v.i=0;break;
   }
   keep();draw();
 }
