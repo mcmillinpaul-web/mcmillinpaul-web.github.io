@@ -41,7 +41,7 @@ h1{font-size:44px;line-height:50px;margin:0 0 12px}
 {
 const app=document.getElementById('app');
 const KEY='glasses-reading-test-v1';
-let saved={size:null,style:null,flow:null,shape:null,color:null,view:null,evening:false,opens:0,seq:0,day:null,night:null};
+let saved={size:null,style:null,flow:null,shape:null,color:null,view:null,evening:false,opens:0,seq:0,use:{},ended:{},day:null,night:null};
 // Kept in three places; the newest copy wins, so a slow or missing store can't undo a setting
 const newest=s=>{try{const o=JSON.parse(s);if(o&&typeof o==='object'&&(o.seq||0)>=saved.seq)Object.assign(saved,o)}catch(e){}};
 try{newest(localStorage.getItem(KEY))}catch(e){}
@@ -82,7 +82,7 @@ const TOOLS=[['Read','big text'],['See','outlines'],['Identify','name, specs'],[
 // view = {name, i, j}; browser history holds at most 3 entries so the glasses' own Back works
 let v={name:'home',i:0,j:0};
 let before=null,undone=false,shrunk=false;
-const go=name=>{history.replaceState(v,'');v={name,i:0,j:0};
+const go=name=>{settle();history.replaceState(v,'');v={name,i:0,j:0};
   if(name==='tune'){before=tune();undone=false}
   if(name==='reader')v.i=saved.view??3;
   if(name==='flow')v.i=saved.flow??0;
@@ -90,7 +90,7 @@ const go=name=>{history.replaceState(v,'');v={name,i:0,j:0};
   history.pushState(v,'');draw()};
 const keep=()=>history.replaceState(v,'');
 const back=()=>{if(v.name!=='home')history.back()};
-addEventListener('popstate',e=>{hush();if(e.state){v=e.state;draw()}});
+addEventListener('popstate',e=>{hush();settle();if(v.name==='reader'&&e.state&&e.state.name==='home'){const w=VIEWS[v.i];saved.ended[w]=(saved.ended[w]||0)+1;save()}if(e.state){v=e.state;draw()}});
 
 const hush=()=>{try{speechSynthesis.cancel()}catch(e){}};
 let sound='';
@@ -120,6 +120,14 @@ const setTune=o=>{saved[which()]={...tune(),...o};save()};
 // (+4.00 doubles them) and opens up the spacing, which held up best against simulated blur.
 const gap=o=>o.space*.025+o.readers*.045;
 const TOP=136,eff=o=>Math.min(TOP,Math.round(o.size*(1+o.readers/4)));
+// Trial tally, kept only on this device. A slider counts once per visit, and only if it ended up
+// somewhere different (so changes that were undone don't count). [times by day, by evening, lowest, highest]
+let snap=tune();
+const settle=()=>{const now=tune();let any=false;
+  for(const d of DIALS)if(now[d.k]!==snap[d.k]){const u=saved.use[d.k]||(saved.use[d.k]=[0,0,now[d.k],now[d.k]]);
+    u[saved.evening?1:0]++;u[2]=Math.min(u[2],now[d.k]);u[3]=Math.max(u[3],now[d.k]);any=true}
+  snap=now;if(any)save()};
+addEventListener('pagehide',settle);document.addEventListener('visibilitychange',()=>{if(document.hidden)settle()});
 const look=o=>`font-size:${eff(o)}px;line-height:1.2;font-weight:${[400,600,800][o.thick]??800};-webkit-text-stroke:${Math.max(0,o.thick-2)*.012}em currentColor;letter-spacing:${gap(o)}em;word-spacing:${gap(o)*2}em`;
 // Focus: left blurs a little, right brightens edges. Contrast: left puts a soft grey behind things
 // and evens out light and dark, right pushes light and dark apart.
@@ -182,6 +190,13 @@ const paintReader=()=>{
   ctx.fillStyle='#000';ctx.fillRect(0,0,W,Hh);ctx.fillStyle=ctx.strokeStyle='#fff';ctx.lineJoin='round';ctx.lineWidth=Math.max(0,o.thick-2)*.012*size;
   lines.forEach((l,k)=>{let x=18;const y=(Hh-lines.length*size*1.25)/2+size*1.25*k+size*.97;for(const ch of l){ctx.fillText(ch,x,y);if(o.thick>2)ctx.strokeText(ch,x,y);x+=ctx.measureText(ch).width+size*sp*(ch===' '?3:1)}});
   if(v.i>1&&o.readers)precorrect(ctx,W,Hh,o.readers)};
+const tally=()=>{
+  const rows=DIALS.map(d=>{const u=saved.use[d.k]||[0,0,null,null];return {d,u,n:u[0]+u[1]}}).sort((a,b)=>b.n-a.n),top=Math.max(1,rows[0].n);
+  const ended=Object.entries(saved.ended).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`${k} ${n}`).join(', ');
+  return page('What I change most','',
+    rows.map(({d,u,n})=>`<div class="dial" style="height:42px"><span class="n">${d.n}</span><span class="b" style="background:none"><span style="position:absolute;left:0;top:-5px;height:20px;border-radius:4px;background:#fff;width:${n/top*100}%"></span></span><span style="width:42px;text-align:right">${n}</span><span style="width:176px;text-align:right;font-weight:600">${n?(u[2]===u[3]?d.f(u[2]):d.f(u[2])+' to '+d.f(u[3])):'not used'}</span></div>`).join('')+
+    `<div class="line" style="margin-top:12px">Reader view ended on: <b>${ended||'not used yet'}</b></div>`,
+    'Times changed, and the range you used.\nLeft/right: last used settings')};
 const DRAW={
  reader(){const D=tune().readers;return page(`Readers +${D.toFixed(2)}`,VIEWS[v.i],'<canvas id="rv" width="540" height="430"></canvas>',
    (v.i>1&&!D?'Swipe up to add strength.\n':'Up/down: strength.  ')+'Left/right: view.\nPinch: done')},
@@ -210,10 +225,10 @@ const DRAW={
  identify(){const c=[['Ball valve','Best guess, not confirmed'],['Use','Turns a water line on or off'],['To confirm','Look for markings on the handle']][v.i];
    return page('Identify (demo)',`${v.i+1} of 3`,`<h1>${c[0]}</h1><div style="${myStyle()}">${c[1]}</div>`,sound||'Left/right: more.  Up/down: text size.\nPinch: read aloud')},
  steps(){return page('Steps (demo)',`${v.i+1} of 4`,`<div style="${myStyle()}">${STEPS[v.i]}</div>`,sound||'Left/right: step.  Up/down: text size.\nPinch: read aloud')},
- picks(){const p=(a,b)=>`<div class="line">${a}: <b>${b}</b></div>`,
+ picks(){if(v.j)return tally();const p=(a,b)=>`<div class="line">${a}: <b>${b}</b></div>`,
      T=(n,w)=>{const o={...START[w],...saved[w]},g=x=>x>0?'+'+x:x;return p(n,`size ${o.size}, thick ${o.thick}, space ${o.space}, light ${o.light}%, focus ${g(o.focus)}, contrast ${g(o.contrast)}, color ${g(o.color)}, readers +${o.readers.toFixed(2)}`)};
    return page('Last used settings','',T('Daytime','day')+T('Evening','night')+p('Reader view',VIEWS[saved.view??3])+p('Reading',FLOWS[saved.flow??0])+p('Shapes',SHAPES[saved.shape??0])+p('Colors',LOOKS[saved.color??0])+p('Times opened',saved.opens),
-   v.i?'Pinch again to start fresh.\nSwipe to keep these':'These come back each time you open it.\nPinch: start fresh')}
+   v.i?'Pinch again to start fresh.\nSwipe to keep these':'Left/right: what I change most.\nPinch: start fresh')}
 };
 function draw(){setFilter(tune());app.className=saved.evening?'dim':'';const l=tune().light/100;app.innerHTML=DRAW[v.name]();
   // Long text at a big size shrinks just enough to stay on screen (never in the size test itself)
@@ -235,7 +250,7 @@ function act(k){
   switch(v.name){
    case 'home':
      if(dy)v.i=wrap(v.i+dy,8);
-     if(ok){if(v.i===7){saved.evening=!saved.evening;save()}else return go(['tune','reader','flow','shape','colors','menu','picks'][v.i])}
+     if(ok){if(v.i===7){settle();saved.evening=!saved.evening;snap=tune();save()}else return go(['tune','reader','flow','shape','colors','menu','picks'][v.i])}
      break;
    case 'tune': if(dy)v.i=wrap(v.i+dy,9);
      if(dx&&v.i<8){undone=false;const d=DIALS[v.i];setTune({[d.k]:Math.max(d.lo,Math.min(d.hi,tune()[d.k]+dx*d.by))})}
@@ -249,7 +264,7 @@ function act(k){
    case 'see': if(dx)v.i^=1;break;
    case 'identify': if(dy)resize(dy);v.i=clamp(v.i+dx,3);if(ok)say('Best guess: ball valve. It turns a water line on or off. To confirm, look for markings on the handle.');break;
    case 'steps': if(dy)resize(dy);v.i=clamp(v.i+dx,4);if(ok)say(STEPS[v.i]);break;
-   case 'picks': if(ok){if(v.i){Object.assign(saved,{size:null,style:null,flow:null,shape:null,color:null,view:null,day:null,night:null});save();v.i=0}else v.i=1}else v.i=0;break;
+   case 'picks': if(dx&&!v.i)v.j^=1;else if(v.j);else if(ok){if(v.i){Object.assign(saved,{size:null,style:null,flow:null,shape:null,color:null,view:null,day:null,night:null});snap=tune();save();v.i=0}else v.i=1}else v.i=0;break;
   }
   keep();draw();
 }
