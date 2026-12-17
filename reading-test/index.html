@@ -11,20 +11,25 @@
 html,body{margin:0;background:#000;color:#fff;overflow:hidden;touch-action:none;outline:none}
 body{width:600px;height:600px;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;user-select:none;-webkit-user-select:none}
 #app{position:relative;width:600px;height:600px;padding:20px 28px}
-#app.dim{opacity:.6}
 #app.dim .row{font-size:38px;font-weight:800}
 #app.dim .row small{font-size:23px}
 .top{height:34px;font-size:24px;font-weight:600;display:flex;justify-content:space-between}
 .mid{height:456px;display:flex;flex-direction:column;justify-content:center}
 .hint{position:absolute;left:28px;right:28px;bottom:16px;height:56px;font-size:21px;line-height:28px;font-weight:600;display:flex;align-items:flex-end;white-space:pre-line}
-.row{min-height:66px;padding:0 20px;margin:4px 0;font-size:33px;font-weight:700;display:flex;align-items:center;border:3px solid transparent;border-radius:14px}
+.row{min-height:56px;padding:0 20px;margin:4px 0;font-size:33px;font-weight:700;display:flex;align-items:center;border:3px solid transparent;border-radius:14px}
 .row.on{border-color:#fff}
 .row.on::before{content:"\25B6";font-size:24px;margin-right:16px}
 .row small{font-size:23px;font-weight:600;margin-left:auto}
 .tick{font-weight:800}
 svg{display:block;margin:auto}
-.line{font-size:27px;line-height:38px;font-weight:600;margin:5px 0}
+.line{font-size:25px;line-height:34px;font-weight:600;margin:5px 0}
 h1{font-size:44px;line-height:50px;margin:0 0 12px}
+.dial{display:flex;align-items:center;gap:14px;height:38px;font-size:24px;font-weight:700}
+.dial .n{width:136px}.dial .v{width:78px;text-align:right}
+.dial .b{flex:1;height:10px;border-radius:5px;background:#3c3c3c;position:relative}
+.dial i{position:absolute;top:50%;width:14px;height:14px;margin:-7px;border-radius:50%;background:#8a8a8a}
+.dial.on{outline:3px solid #fff;outline-offset:2px;border-radius:8px}
+.dial.on i{width:26px;height:26px;margin:-13px;background:#fff}
 </style>
 </head>
 <body tabindex="-1">
@@ -33,7 +38,7 @@ h1{font-size:44px;line-height:50px;margin:0 0 12px}
 {
 const app=document.getElementById('app');
 const KEY='glasses-reading-test-v1';
-let saved={size:null,style:null,flow:null,shape:null,evening:false,opens:0,seq:0};
+let saved={size:null,style:null,flow:null,shape:null,evening:false,opens:0,seq:0,day:null,night:null};
 // Kept in three places; the newest copy wins, so a slow or missing store can't undo a setting
 const newest=s=>{try{const o=JSON.parse(s);if(o&&typeof o==='object'&&(o.seq||0)>=saved.seq)Object.assign(saved,o)}catch(e){}};
 try{newest(localStorage.getItem(KEY))}catch(e){}
@@ -56,7 +61,7 @@ const PHRASES=['Shut off the water','before you start.','Turn the handle','a qua
 const SENTENCES=['Shut off the water before you start.','Turn the handle a quarter turn.','Check for drips.'];
 const TAG=['Close valve','before removing','this fitting.'];
 const STEPS=['Shut off the water.','Open a tap to drain the line.','Unscrew the old part.','Fit the new part and test.'];
-const HOME=['Text size and style','Reading style','Shapes','Try the one-app menu','My picks'];
+const HOME=['Tune for right now','Text size and style','Reading style','Shapes','Try the one-app menu','My picks'];
 const TOOLS=[['Read','big text'],['See','outlines'],['Identify','name, specs'],['Steps','how-to']];
 
 // view = {name, i, j}; browser history holds at most 3 entries so the glasses' own Back works
@@ -77,8 +82,21 @@ const say=t=>{sound='';
   hush();const u=new SpeechSynthesisUtterance(t);u.lang='en-US';u.rate=.9;
   u.onerror=()=>{sound='Sound did not play.';draw()};speechSynthesis.speak(u)};
 
-const myStyle=(min=0)=>{const px=Math.max(SIZES[saved.size??3],min,saved.evening?52:0);
-  return `font-size:${px}px;line-height:1.2;${STYLES[saved.style??1].c}`};
+// The tuner. Daytime and Evening mode each remember their own settings.
+const DIALS=[
+  {k:'size',n:'Size',lo:20,hi:84,by:4,f:x=>x},
+  {k:'thick',n:'Thickness',lo:0,hi:6,by:1,f:x=>x},
+  {k:'space',n:'Spacing',lo:0,hi:6,by:1,f:x=>x},
+  {k:'light',n:'Brightness',lo:30,hi:100,by:10,f:x=>x+'%'}];
+// What each choice in the size-and-style test means on the dials
+const asTune=(i,j)=>({size:SIZES[i],thick:j?2:0,space:j===2?3:0,...(j===3?{light:60}:{})});
+const START={day:{size:40,thick:2,space:0,light:100},night:{size:52,thick:2,space:0,light:60}};
+const which=()=>saved.evening?'night':'day';
+const tune=()=>({...START[which()],...saved[which()]});
+if(!saved.day&&saved.size!==null)saved.day={...START.day,...asTune(saved.size,saved.style??1)};
+const setTune=o=>{saved[which()]={...tune(),...o};save()};
+const look=o=>`font-size:${o.size}px;line-height:1.2;font-weight:${[400,600,800][o.thick]??800};-webkit-text-stroke:${Math.max(0,o.thick-2)*.012}em currentColor;letter-spacing:${o.space*.025}em;word-spacing:${o.space*.05}em`;
+const myStyle=()=>look(tune());
 const tick=on=>on?'<span class="tick">&#10003; My pick</span>':'';
 const page=(l,r,mid,hint)=>`<div class="top"><span>${l}</span><span>${r||''}${saved.evening?' &#9790;':''}</span></div><div class="mid">${mid}</div><div class="hint">${hint}</div>`;
 const rows=(items,on)=>items.map((t,k)=>`<div class="row${k===on?' on':''}">${t}</div>`).join('');
@@ -97,6 +115,10 @@ const valve=(mode,h=400)=>{
   <circle cx="260" cy="98" r="11" ${f('#8a8a8a')} ${s}/>${labels}</svg>`};
 
 const DRAW={
+ tune(){const o=tune();return page('Tune for right now',saved.evening?'Evening':'Daytime',
+   `<div style="height:290px;display:flex;align-items:center;opacity:${Math.min(1,o.light/60)};${look(o)}"><span>Shut valve 3B8</span></div>`+
+   DIALS.map((d,k)=>`<div class="dial${k===v.i?' on':''}"><span class="n">${d.n}</span><span class="b"><i style="left:${(o[d.k]-d.lo)/(d.hi-d.lo)*100}%"></i></span><span class="v">${d.f(o[d.k])}</span></div>`).join(''),
+   'Left/right: turn the dial.  Up/down: next dial.\nPinch: done')},
  home(){return page('Glasses reading test',saved.evening?'Evening on':'',
    rows([...HOME,'Evening mode: '+(saved.evening?'ON':'off')].map(x=>x),v.i),'Swipe up or down, then pinch')},
  text(){const picked=saved.size===v.i&&saved.style===v.j;
@@ -119,13 +141,13 @@ const DRAW={
  steps(){return page('Steps (demo)',`${v.i+1} of 4`,`<div style="${myStyle()}">${STEPS[v.i]}</div>`,sound||'Left/right: step.  Pinch: read aloud')},
  picks(){const p=(a,b)=>`<div class="line">${a}: <b>${b??'not picked yet'}</b></div>`;
    return page('My picks','',p('Size',saved.size===null?null:`${saved.size+1} of 6 (${SIZES[saved.size]} px)`)+p('Style',saved.style===null?null:STYLES[saved.style].n)+
-   p('Reading',saved.flow===null?null:FLOWS[saved.flow])+p('Shapes',saved.shape===null?null:SHAPES[saved.shape])+p('Evening mode',saved.evening?'on':'off')+p('Times opened',saved.opens),
+   p('Reading',saved.flow===null?null:FLOWS[saved.flow])+p('Shapes',saved.shape===null?null:SHAPES[saved.shape])+p('Evening mode',saved.evening?'on':'off')+(o=>p('Tuned '+(saved.evening?'(evening)':'(daytime)'),`size ${o.size}, thick ${o.thick}, space ${o.space}, light ${o.light}%`))(tune())+p('Times opened',saved.opens),
    v.i?'Pinch again to clear your picks.\nSwipe to keep them':'Tell Claude these picks.\nPinch: clear them')}
 };
-function draw(){app.className=saved.evening?'dim':'';app.innerHTML=DRAW[v.name]();
+function draw(){app.className=saved.evening?'dim':'';const l=tune().light/100;app.style.opacity=v.name==='text'?1:v.name==='tune'?Math.max(.6,l):l;app.innerHTML=DRAW[v.name]();
   // Long text at a big size shrinks just enough to stay on screen (never in the size test itself)
   const m=app.querySelector('.mid'),f=m.querySelector('div');
-  if(v.name!=='text'&&v.name!=='menu'&&f&&f.style.fontSize)for(let p=parseFloat(f.style.fontSize);p>24&&(m.scrollHeight>m.clientHeight||m.scrollWidth>m.clientWidth);)f.style.fontSize=--p+'px'}
+  if(v.name!=='text'&&v.name!=='tune'&&v.name!=='menu'&&f&&f.style.fontSize)for(let p=parseFloat(f.style.fontSize);p>24&&(m.scrollHeight>m.clientHeight||m.scrollWidth>m.clientWidth);)f.style.fontSize=--p+'px'}
 
 const wrap=(n,len)=>(n+len)%len, clamp=(n,len)=>Math.max(0,Math.min(len-1,n));
 let lastOk=-1e9;
@@ -136,10 +158,13 @@ function act(k){
   sound='';
   switch(v.name){
    case 'home':
-     if(dy)v.i=wrap(v.i+dy,6);
-     if(ok){if(v.i===5){saved.evening=!saved.evening;save()}else return go(['text','flow','shape','menu','picks'][v.i])}
+     if(dy)v.i=wrap(v.i+dy,7);
+     if(ok){if(v.i===6){saved.evening=!saved.evening;save()}else return go(['tune','text','flow','shape','menu','picks'][v.i])}
      break;
-   case 'text': v.i=clamp(v.i+dx,6);v.j=wrap(v.j+dy,4);if(ok){saved.size=v.i;saved.style=v.j;save()}break;
+   case 'tune': if(dy)v.i=wrap(v.i+dy,4);
+     if(dx){const d=DIALS[v.i];setTune({[d.k]:Math.max(d.lo,Math.min(d.hi,tune()[d.k]+dx*d.by))})}
+     if(ok)return back();break;
+   case 'text': v.i=clamp(v.i+dx,6);v.j=wrap(v.j+dy,4);if(ok){saved.size=v.i;saved.style=v.j;setTune(asTune(v.i,v.j))}break;
    case 'flow': if(dx){v.i=wrap(v.i+dx,3);v.j=0}if(dy&&v.i)v.j=wrap(v.j+dy,v.i===1?3:5);if(ok){saved.flow=v.i;save()}break;
    case 'shape': if(dx)v.i=wrap(v.i+dx,4);if(ok){saved.shape=v.i;save()}break;
    case 'menu': if(dx)v.i^=1;if(dy)v.i^=2;if(ok)return go(['read','see','identify','steps'][v.i]);break;
@@ -153,7 +178,7 @@ function act(k){
 }
 addEventListener('keydown',e=>{
   if(e.key==='Escape'||e.key==='Backspace'){e.preventDefault();back();return}
-  if(/^Arrow|^Enter$/.test(e.key)){e.preventDefault();if(!e.repeat)act(e.key)}
+  if(/^Arrow|^Enter$/.test(e.key)){e.preventDefault();if(!e.repeat||(v.name==='tune'&&/Left|Right/.test(e.key)))act(e.key)}
 });
 // Phone or PC preview: swipe = swipe, tap = pinch, tap the top line = back
 let s=null;
