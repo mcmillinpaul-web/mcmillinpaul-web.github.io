@@ -24,7 +24,7 @@ body{width:600px;height:600px;font-family:system-ui,-apple-system,"Segoe UI",Rob
 svg{display:block;margin:auto}
 .line{font-size:25px;line-height:34px;font-weight:600;margin:5px 0}
 h1{font-size:44px;line-height:50px;margin:0 0 12px}
-.dial{display:flex;align-items:center;gap:14px;height:33px;font-size:23px;font-weight:700}
+.dial{display:flex;align-items:center;gap:14px;height:31px;font-size:23px;font-weight:700}
 .dial .n{width:136px}.dial .v{width:78px;text-align:right}
 .dial .b{flex:1;height:10px;border-radius:5px;background:#3c3c3c;position:relative}
 .dial i{position:absolute;top:50%;width:14px;height:14px;margin:-7px;border-radius:50%;background:#8a8a8a}
@@ -106,18 +106,22 @@ const DIALS=[
   {k:'light',n:'Brightness',lo:10,hi:100,by:10,f:x=>x+'%'},
   {k:'focus',n:'Focus',lo:-10,hi:10,by:1,mid:1,f:x=>x>0?'+'+x:x},
   {k:'contrast',n:'Contrast',lo:-10,hi:10,by:1,mid:1,f:x=>x>0?'+'+x:x},
-  {k:'color',n:'Color',lo:-5,hi:10,by:1,mid:1,f:x=>x>0?'+'+x:x}];
+  {k:'color',n:'Color',lo:-5,hi:10,by:1,mid:1,f:x=>x>0?'+'+x:x},
+  {k:'readers',n:'Readers',lo:0,hi:4,by:.25,f:x=>'+'+x.toFixed(2)}];
 // What each choice in the size-and-style test means on the dials
 const asTune=(i,j)=>({size:SIZES[i],thick:j?2:0,space:j===2?3:0,...(j===3?{light:60}:{})});
-const START={day:{size:40,thick:2,space:0,light:100,focus:0,contrast:0,color:0},night:{size:52,thick:2,space:0,light:60,focus:0,contrast:0,color:0}};
+const START={day:{size:40,thick:2,space:0,light:100,focus:0,contrast:0,color:0,readers:0},night:{size:52,thick:2,space:0,light:60,focus:0,contrast:0,color:0,readers:0}};
 const which=()=>saved.evening?'night':'day';
 const tune=()=>({...START[which()],...saved[which()]});
 if(!saved.day&&saved.size!==null)saved.day={...START.day,...asTune(saved.size,saved.style??1)};
 const setTune=o=>{saved[which()]={...tune(),...o};save()};
-const look=o=>`font-size:${o.size}px;line-height:1.2;font-weight:${[400,600,800][o.thick]??800};-webkit-text-stroke:${Math.max(0,o.thick-2)*.012}em currentColor;letter-spacing:${o.space*.025}em;word-spacing:${o.space*.05}em`;
+// Readers: a stand-in for reading glasses, not a lens. Each +0.25 makes things about 6% larger
+// (+4.00 doubles them) and a touch crisper, on top of the other dials.
+const TOP=136,eff=o=>Math.min(TOP,Math.round(o.size*(1+o.readers/4)));
+const look=o=>`font-size:${eff(o)}px;line-height:1.2;font-weight:${[400,600,800][o.thick]??800};-webkit-text-stroke:${Math.max(0,o.thick-2)*.012}em currentColor;letter-spacing:${o.space*.025}em;word-spacing:${o.space*.05}em`;
 // Focus: left blurs a little, right brightens edges. Contrast: left puts a soft grey behind things
 // and evens out light and dark, right pushes light and dark apart.
-const setFilter=o=>{
+const setFilter=o=>{o={...o,focus:Math.min(10,o.focus+o.readers)};
   let f='';const a=o.focus*.4,s=1+o.contrast*(o.contrast>0?.35:.06);
   if(o.color)f+=`<feColorMatrix type="saturate" values="${1+o.color*(o.color>0?.5:.2)}"/>`;
   if(o.focus<0)f+=`<feGaussianBlur stdDeviation="${-o.focus*.7}"/>`;
@@ -125,7 +129,7 @@ const setFilter=o=>{
   if(o.contrast){const c=o.contrast>0?.3:.9,q=`type="linear" slope="${s}" intercept="${c*(1-s)}"`;f+=`<feComponentTransfer><feFuncR ${q}/><feFuncG ${q}/><feFuncB ${q}/><feFuncA type="linear" slope="0" intercept="1"/></feComponentTransfer>`}
   document.getElementById('defs').innerHTML=f?`<filter id="fx" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">${f}</filter>`:'';
 };
-const fx=()=>{const o=tune();return o.focus||o.contrast||o.color?';background:#000;filter:url(#fx)':''};
+const fx=()=>{const o=tune();return o.focus+o.readers||o.contrast||o.color?';background:#000;filter:url(#fx)':''};
 const myStyle=()=>look(tune())+fx();
 const page=(l,r,mid,hint)=>`<div class="top"><span>${l}</span><span>${r||''}${saved.evening?' &#9790;':''}</span></div><div class="mid">${mid}</div><div class="hint">${hint}</div>`;
 const rows=(items,on)=>items.map((t,k)=>`<div class="row${k===on?' on':''}">${t}</div>`).join('');
@@ -146,13 +150,13 @@ const valve=(mode,h=400,w0=540)=>{
 const DRAW={
  home(){return page('Glasses reading test',saved.evening?'Evening on':'',
    rows([...HOME,'Evening mode: '+(saved.evening?'ON':'off')].map(x=>x),v.i),'Swipe up or down, then pinch')},
- tune(){const o=tune(),pic=o.size*(.66+o.space*.025)*3<=300||v.i>=4&&v.i<7,room=pic?300:540,
-     word=['Shut 3B8','3B8','3B'].find(w=>o.size*(.66+o.space*.025)*w.length<=room)||'3';
+ tune(){const o=tune(),pic=eff(o)*(.66+o.space*.025)*3<=300||v.i>=4&&v.i<7,room=pic?300:540,
+     word=['Shut 3B8','3B8','3B'].find(w=>eff(o)*(.66+o.space*.025)*w.length<=room)||'3';
    return page('Tune for right now',saved.evening?'Evening':'Daytime',
-   `<div style="height:174px;margin-bottom:8px;display:flex;align-items:center;justify-content:space-between;opacity:${Math.min(1,o.light/60)}${fx()}"><span style="white-space:nowrap;${look(o)}">${word}</span>${pic?`<span style="flex:none">${valve(0,150,200)}</span>`:''}</div>`+
+   `<div style="height:166px;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;opacity:${Math.min(1,o.light/60)}${fx()}"><span style="white-space:nowrap;${look(o)}">${word}</span>${pic?`<span style="flex:none">${valve(0,150,200)}</span>`:''}</div>`+
    DIALS.map((d,k)=>`<div class="dial${k===v.i?' on':''}"><span class="n">${d.n}</span><span class="b${d.mid?' m':''}" style="--m:${-d.lo/(d.hi-d.lo)*100}%"><i style="left:${(o[d.k]-d.lo)/(d.hi-d.lo)*100}%"></i></span><span class="v">${d.f(o[d.k])}</span></div>`).join('')+
-   `<div class="dial${v.i===7?' on':''}"><span>${undone?'Put my changes back':'Undo these changes'}</span></div>`,
-   v.i===7?'Pinch: '+(undone?'put them back':'undo')+'.  Up/down: sliders':'Left/right: turn the dial.  Up/down: next.\nPinch: done')},
+   `<div class="dial${v.i===8?' on':''}"><span>${undone?'Put my changes back':'Undo these changes'}</span></div>`,
+   v.i===8?'Pinch: '+(undone?'put them back':'undo')+'.  Up/down: sliders':'Left/right: turn the dial.  Up/down: next.\nPinch: done')},
  flow(){const t=v.i===0?SENTENCES.join(' '):v.i===1?SENTENCES[v.j%3]:PHRASES[v.j%5];
    return page(`${v.i+1} of 3`,FLOWS[v.i],`<div style="${myStyle()}">${t}</div>`,
    (v.i?'Up/down: move through the words.\n':'')+'Left/right: style.  Pinch: done')},
@@ -170,7 +174,7 @@ const DRAW={
    return page('Identify (demo)',`${v.i+1} of 3`,`<h1>${c[0]}</h1><div style="${myStyle()}">${c[1]}</div>`,sound||'Left/right: more.  Up/down: text size.\nPinch: read aloud')},
  steps(){return page('Steps (demo)',`${v.i+1} of 4`,`<div style="${myStyle()}">${STEPS[v.i]}</div>`,sound||'Left/right: step.  Up/down: text size.\nPinch: read aloud')},
  picks(){const p=(a,b)=>`<div class="line">${a}: <b>${b}</b></div>`,
-     T=(n,w)=>{const o={...START[w],...saved[w]},g=x=>x>0?'+'+x:x;return p(n,`size ${o.size}, thick ${o.thick}, space ${o.space}, light ${o.light}%, focus ${g(o.focus)}, contrast ${g(o.contrast)}, color ${g(o.color)}`)};
+     T=(n,w)=>{const o={...START[w],...saved[w]},g=x=>x>0?'+'+x:x;return p(n,`size ${o.size}, thick ${o.thick}, space ${o.space}, light ${o.light}%, focus ${g(o.focus)}, contrast ${g(o.contrast)}, color ${g(o.color)}, readers +${o.readers.toFixed(2)}`)};
    return page('Last used settings','',T('Daytime','day')+T('Evening','night')+p('Reading',FLOWS[saved.flow??0])+p('Shapes',SHAPES[saved.shape??0])+p('Colors',LOOKS[saved.color??0])+p('Times opened',saved.opens),
    v.i?'Pinch again to start fresh.\nSwipe to keep these':'These come back each time you open it.\nPinch: start fresh')}
 };
@@ -184,7 +188,7 @@ function draw(){setFilter(tune());app.className=saved.evening?'dim':'';const l=t
 
 const wrap=(n,len)=>(n+len)%len, clamp=(n,len)=>Math.max(0,Math.min(len-1,n));
 let lastOk=-1e9;
-const resize=dy=>{if(dy>0||!shrunk){const d=DIALS[0];setTune({size:Math.max(d.lo,Math.min(d.hi,tune().size-dy*d.by))})}};
+const resize=dy=>{if(dy>0||(!shrunk&&eff(tune())<TOP)){const d=DIALS[0];setTune({size:Math.max(d.lo,Math.min(d.hi,tune().size-dy*d.by))})}};
 function act(k){
   // One pinch can arrive as both a key and a tap; count it once
   if(k==='Enter'){const now=performance.now(),dup=now-lastOk<450;lastOk=now;if(dup)return}
@@ -195,9 +199,9 @@ function act(k){
      if(dy)v.i=wrap(v.i+dy,7);
      if(ok){if(v.i===6){saved.evening=!saved.evening;save()}else return go(['tune','flow','shape','colors','menu','picks'][v.i])}
      break;
-   case 'tune': if(dy)v.i=wrap(v.i+dy,8);
-     if(dx&&v.i<7){undone=false;const d=DIALS[v.i];setTune({[d.k]:Math.max(d.lo,Math.min(d.hi,tune()[d.k]+dx*d.by))})}
-     if(ok){if(v.i<7)return back();const now=tune();setTune(before);before=now;undone=!undone}break;
+   case 'tune': if(dy)v.i=wrap(v.i+dy,9);
+     if(dx&&v.i<8){undone=false;const d=DIALS[v.i];setTune({[d.k]:Math.max(d.lo,Math.min(d.hi,tune()[d.k]+dx*d.by))})}
+     if(ok){if(v.i<8)return back();const now=tune();setTune(before);before=now;undone=!undone}break;
    case 'flow': if(dx){v.i=wrap(v.i+dx,3);v.j=0;saved.flow=v.i;save()}if(dy&&v.i)v.j=wrap(v.j+dy,v.i===1?3:5);if(ok)return back();break;
    case 'shape': if(dx){v.i=wrap(v.i+dx,4);saved.shape=v.i;save()}if(ok)return back();break;
    case 'colors': if(dx){v.i=wrap(v.i+dx,6);saved.color=v.i;save()}if(dy&&v.i===5)v.j=wrap(v.j+dy,8);if(ok)return back();break;
